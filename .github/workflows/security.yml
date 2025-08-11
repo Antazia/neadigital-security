@@ -1,0 +1,67 @@
+name: Security Checks (Neadigital)
+on:
+  workflow_dispatch:  # permet de lancer à la main
+  push:
+  pull_request:
+
+jobs:
+  zap-baseline:
+    name: DAST - ZAP Baseline (safe)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ZAP Baseline
+        uses: zaproxy/action-baseline@v0.11.0
+        with:
+          target: https://www.neadigital.com/
+          # essaie aussi de crawler via le sitemap si dispo :
+          cmd_options: '-a -m 5 --spider https://www.neadigital.com/sitemap.xml'
+      - name: Export ZAP Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-baseline-report
+          path: |
+            report_html.html
+            owasp-zap-baseline.report
+
+  nuclei:
+    name: DAST - Nuclei (expos/misconfig)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Nuclei
+        run: |
+          curl -sL https://github.com/projectdiscovery/nuclei/releases/latest/download/nuclei_amd64.deb -o nuclei.deb
+          sudo dpkg -i nuclei.deb
+          nuclei -update-templates || true
+      - name: Run Nuclei
+        run: |
+          printf "https://www.neadigital.com/\n" > targets.txt
+          nuclei -l targets.txt \
+            -severity medium,high,critical \
+            -tags cve,exposure,misconfiguration,default-login,wordpress \
+            -o nuclei-results.txt || true
+      - name: Export Nuclei Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuclei-results
+          path: nuclei-results.txt
+
+  # ⚠️ Optionnel: scan actif (intrusif). Laisse commenté au début.
+  # zap-full:
+  #   name: DAST - ZAP Full Scan (intrusif)
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: zaproxy/action-full-scan@v0.7.0
+  #       with:
+  #         target: https://www.neadigital.com/
+  #         cmd_options: '-a -m 5 --spider https://www.neadigital.com/sitemap.xml'
+  #     - name: Export ZAP Full Report
+  #       if: always()
+  #       uses: actions/upload-artifact@v4
+  #       with:
+  #         name: zap-full-report
+  #         path: report_html.html
